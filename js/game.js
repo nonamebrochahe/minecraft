@@ -108,6 +108,12 @@ function worldOverview(){
  if(X>=0&&X<=sw&&Y>=0&&Y<=sh){
   g.fillStyle="#fff2a0";g.beginPath();g.arc(X,Y,4,0,Math.PI*2);g.fill();label(window.online?.username||"YOU",X+7,Y-7);
  }
+ const rp=window.online&&window.online.players;
+ if(rp)for(const id in rp){
+  const p=rp[id];if(!p||typeof p.x!=="number")continue;
+  const PX=sx(p.x),PY=sy(p.y);
+  if(PX>=0&&PX<=sw&&PY>=0&&PY<=sh){g.fillStyle="#9be7ff";g.beginPath();g.arc(PX,PY,4,0,Math.PI*2);g.fill();label(p.name||"Player",PX+7,PY-7)}
+ }
  g.fillStyle="#17151ddd";g.fillRect(10,112,Math.min(sw-20,335),26);
  g.font="12px monospace";g.textAlign="left";g.fillStyle="#fff";
  g.fillText("World  "+W.toLocaleString("en-US")+" × "+D.toLocaleString("en-US"),18,129);
@@ -131,6 +137,14 @@ function overview(w,h,ox,oy){
  const X=px*S+ox,Y=py*S+oy;
  g.fillStyle="#fff0a0";g.beginPath();g.arc(X,Y,Math.max(5,18/zoom),0,Math.PI*2);g.fill();
  g.fillStyle="#312117";g.font=(13/zoom)+"px monospace";g.textAlign="center";g.fillText(window.online?.username||"YOU",X,Y-25/zoom);
+ const rp=window.online&&window.online.players;
+ if(rp)for(const id in rp){
+  const p=rp[id];if(!p||typeof p.x!=="number")continue;
+  const RX=p.x*S+ox,RY=p.y*S+oy;
+  if(RX<-40||RY<-40||RX>w+40||RY>h+40)continue;
+  g.fillStyle="#9be7ff";g.beginPath();g.arc(RX,RY,Math.max(5,18/zoom),0,Math.PI*2);g.fill();
+  g.fillStyle="#dff5ff";g.font=(12/zoom)+"px monospace";g.textAlign="center";g.fillText(p.name||"Player",RX,RY-24/zoom);
+ }
 }
 
 // Bir bloğun kenarına oyuncudan olan en kısa mesafe (reach hesabı).
@@ -226,6 +240,15 @@ function dongu(t){
  }else{hasar=0;sallan=0}
  parca=parca.filter(p=>(p.o-=dt)>0);
  for(const p of parca){p.vy+=18*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;g.fillStyle=p.r;g.fillRect(p.x*S+ox-3,p.y*S+oy-3,6,6)}
+ // Diğer çevrimiçi oyuncular.
+ const rp=window.online&&window.online.players;
+ if(rp)for(const id in rp){
+  const p=rp[id];if(!p||typeof p.x!=="number")continue;
+  const rsx=(p.x*S+ox)*zoom,rsy=(p.y*S+oy)*zoom;
+  if(rsx<-80||rsy<-80||rsx>sw+80||rsy>sh+80)continue;
+  g.save();g.translate(p.x*S+ox,p.y*S+oy);g.drawImage(man,-24,-26,48,48);g.restore();
+  drawNameTag(p.name||"Player",rsx,rsy-26*zoom-14);
+ }
  g.save();g.translate(px*S+ox,py*S+oy);g.scale(yon,1);
  g.drawImage(man,-24,-26,48,48);
  g.translate(16,6);if(fare.on&&yakin)g.rotate(Math.sin(sallan*18)*.8);
