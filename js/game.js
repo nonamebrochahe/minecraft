@@ -252,8 +252,10 @@ function dongu(t){
   hasar+=dt/a[2];sallan+=dt;
   if(Math.floor(sallan*3)>once)sac(hedefler[0][0],hedefler[0][1],3);
   if(hasar>=1){
-   let n=0;
-   for(const [X,Y] of hedefler){kirik.set(X+","+Y,now);sac(X,Y,6);n++}
+   let n=0;const bs=[];
+   for(const [X,Y] of hedefler){kirik.set(X+","+Y,now);sac(X,Y,6);bs.push([X,Y]);n++}
+   dug+=n;
+   if(window.online&&window.online.breakBlocks)window.online.breakBlocks(bs);
    sac(hedefler[0][0],hedefler[0][1],8);yazi.push({x:bx+.5,y:by+.5,o:.9,n});hasar=0
   }
   else{ // çatlaklar büyür
