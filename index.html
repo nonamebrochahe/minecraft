@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Trillion Dirt</title>
+<meta name="claude:search" content="An English 2D side-scrolling digging game in pixel art. Walk, jump and dig through a world of one trillion dirt blocks, earning grass block currency that unlocks better pickaxes. Similar to Dirtillion.">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="c"></canvas><div id="hud"><img id="para" alt="Grass"><span id="say">0</span></div>
+
+
+<div id="shop">
+ <button id="crateCard" aria-label="Open Tools crate">
+  <canvas id="crateArt" width="96" height="70"></canvas>
+  <span id="crateName">TOOLS</span>
+  <span id="price"><img id="priceIcon" alt=""><span id="cost">14</span></span>
+ </button>
+</div>
+
+<div id="kutu" hidden>
+ <b id="crateTitle">Tools Crate</b>
+ <div id="reelFrame"><div id="reelView"><div id="reelTrack"></div></div></div>
+ <div id="oran"></div>
+ <div id="sonuc" aria-live="polite"></div>
+ <div><button id="kapat">Close</button></div>
+</div>
+<button id="inventoryButton">Inventory</button>
+<section id="inventoryPanel" hidden aria-label="Inventory">
+ <div class="invHeader"><strong>Inventory</strong><span class="invLabel">Tools</span><b id="inventoryCount">0</b><button id="closeInventory" aria-label="Close inventory">×</button></div>
+ <div class="invBody">
+  <div class="invPane" id="playerPane"><div class="invLabel">Equipped tool</div>
+   <div class="invPlayer"><img id="playerPreview" alt="Player"><div id="equippedArt"></div></div>
+   <div id="equippedName"></div>
+  </div>
+  <div class="invPane"><div class="invLabel">Tools</div><div id="inventoryGrid"></div></div>
+  <div class="invPane"><div id="itemDetail"></div><button id="equipItem">Equip</button></div>
+ </div>
+</section>
+<div id="lootToast" hidden role="status"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/config.js"></script>
+<script src="js/data.js"></script>
+<script src="js/crate.js"></script>
+<script src="js/game.js"></script>
+<script src="js/online.js"></script>
+</body>
+</html>
