@@ -1,5 +1,5 @@
-// Supabase online katmanı: anonim giriş, otomatik kullanıcı adı, bulut kayıt.
-// Not: Supabase ayarları js/config.js içinde. Boşsa oyun çevrimdışı devam eder.
+// Supabase online katmanı: anonim giriş, otomatik kullanıcı adı, bulut kayıt,
+// ortak dünya (world_blocks) ve gerçek zamanlı oyuncu senkronu.
 (function(){
  const NAME_KEY="trillionUsername";
  const ADJ=["Green","Blue","Red","Fast","Lucky","Crazy","Tiny","Mega","Dark","Sunny","Wild","Brave","Silent","Happy","Cool","Swift","Golden","Silver","Snowy","Neon"];
@@ -28,7 +28,7 @@
 
  let saveTimer=0,lastSaved="";
  function snapshot(){
-  return {k:[...kirik.keys()],x:px,y:py,kutu,inventory};
+  return {x:px,y:py,kutu,inventory,dug,shared:1};
  }
  async function pushSave(){
   if(!online.enabled)return;
@@ -47,17 +47,48 @@
  addEventListener("pagehide",()=>{if(online.enabled)pushSave()});
  addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"&&online.enabled)pushSave()});
 
- // Buluttan gelen kaydı çalışan oyuna uygular.
+ // Eski kişisel kayıtlardaki kırık blokları ortak dünyaya yükle (bir kerelik geçiş).
+ async function uploadBlocks(keys){
+  if(!keys||!keys.length)return;
+  for(let i=0;i<keys.length;i+=500){
+   const rows=keys.slice(i,i+500).map(k=>{const p=k.split(",");return {x:+p[0],y:+p[1],broken_by:online.userId}});
+   try{
+    const r=await client.from("world_blocks").upsert(rows,{onConflict:"x,y",ignoreDuplicates:true});
+    if(r&&r.error){
+     for(const row of rows){try{await client.from("world_blocks").insert(row)}catch(e){}}
+    }
+   }catch(e){}
+  }
+ }
+
+ // Ortak dünyadaki tüm kırık blokları çek (sayfa sayfa, 1000'lik).
+ async function fetchWorld(){
+  let all=[],from=0;const step=1000;
+  for(let guard=0;guard<100;guard++){
+   let r;
+   try{
+    r=await client.from("world_blocks").select("x,y,broken_at")
+     .order("x",{ascending:true}).order("y",{ascending:true}).range(from,from+step-1);
+   }catch(e){break}
+   if(!r||r.error||!r.data||!r.data.length)break;
+   all=all.concat(r.data);
+   if(r.data.length<step)break;
+   from+=step;
+  }
+  return all;
+ }
+
+ // Bulut/yerel kaydı çalışan oyuna uygular (dünya artık ortak, buraya dokunmaz).
  function applyState(s){
-  if(!s||typeof s!=="object"||!Array.isArray(s.k))return false;
-  kirik=new Map(s.k.map(k=>[k,0]));
+  if(!s||typeof s!=="object")return false;
   if(typeof s.x==="number")px=s.x;
   if(typeof s.y==="number")py=s.y;
   if(s.kutu&&typeof s.kutu==="object")kutu=s.kutu;
   if(s.inventory&&s.inventory.counts)inventory=s.inventory;
+  if(typeof s.dug==="number")dug=s.dug;
   vy=0;yerde=false;kx=null;ky=0;zoom=1;mapCam=null;drag=null;selected=inventory.equipped;
   try{
-   localStorage.setItem("dunya",JSON.stringify({k:s.k,x:px,y:py}));
+   localStorage.setItem("dunya",JSON.stringify({k:[...kirik.keys()],x:px,y:py,dug}));
    localStorage.setItem("kutu",JSON.stringify(kutu));
    localStorage.setItem("toolInventory",JSON.stringify(inventory));
   }catch(e){}
@@ -97,16 +128,47 @@
   online.username=prof.username;
   try{localStorage.setItem(NAME_KEY,online.username)}catch(e){}
 
-  // Bulut kaydını yükle; yoksa mevcut yerel kaydı yükle.
+  // Kişisel kaydı oku.
   const {data:saveData,error:saveErr}=await client.from("saves").select("state").eq("user_id",user.id).maybeSingle();
   if(saveErr)throw saveErr;
+  const st=saveData&&saveData.state?saveData.state:null;
+
+  // Eski (paylaşımsız) kayıtları ortak dünyaya taşı.
+  let oldK=null;
+  if(st){
+   if(!st.shared){
+    const cloudK=Array.isArray(st.k)?st.k:[];
+    oldK=[...new Set([...cloudK,...kirik.keys()])];
+    dug=typeof st.dug==="number"?st.dug:(cloudK.length||dug);
+   }
+  }else{
+   oldK=[...kirik.keys()];
+  }
+  if(oldK&&oldK.length){
+   for(const k of oldK)if(!kirik.has(k))kirik.set(k,Date.now());
+   await uploadBlocks(oldK);
+  }
+
+  // Ortak dünyayı DB'den yükle.
+  const rows=await fetchWorld();
+  if(rows.length){
+   const merged=new Map(kirik),now=Date.now();
+   for(const r of rows){
+    const t=Date.parse(r.broken_at);
+    merged.set(r.x+","+r.y,isNaN(t)?now:t);
+   }
+   kirik=merged;
+  }
+
   online.enabled=true;
-  if(saveData&&saveData.state){applyState(saveData.state);lastSaved=JSON.stringify(snapshot());}
-  else await pushSave();
+  if(st)applyState(st);
+  try{localStorage.setItem("dunya",JSON.stringify({k:[...kirik.keys()],x:px,y:py,dug}))}catch(e){}
   startRealtime();
+  lastSaved="";
+  await pushSave();
  }
 
- // Realtime: aynı odadaki oyuncuların konumlarını ve isimlerini paylaş.
+ // Realtime: oyuncu konumları, kırılan bloklar.
  function startRealtime(){
   try{
    const channel=client.channel("trillion-dirt-lobby",{config:{presence:{key:CLIENT_ID}}});
@@ -140,18 +202,41 @@
      old.seen=Date.now();
     }else online.players[p.id]={id:p.id,name:p.name||"Player",x:+p.x,y:+p.y,yon:p.yon||1,dig:p.dig?1:0,tool:(typeof p.tool==="number"?p.tool:-1),seen:Date.now()};
    });
+   // Başka oyuncu blok kırınca ortak dünyaya uygula.
+   channel.on("broadcast",{event:"break"},msg=>{
+    const arr=msg&&msg.payload&&msg.payload.blocks;
+    if(!Array.isArray(arr))return;
+    const now=Date.now();
+    for(const b of arr){
+     if(!Array.isArray(b))continue;
+     const k=b[0]+","+b[1];
+     if(!kirik.has(k))kirik.set(k,now);
+    }
+   });
    channel.subscribe(status=>{
     if(status==="SUBSCRIBED"){
      joined=true;
      const track=()=>{try{channel.track({id:CLIENT_ID,name:online.username,x:px,y:py})}catch(e){}};
      track();
-     if(!online.trackTimer)online.trackTimer=setInterval(track,2000);
+     if(!online.trackTimer)online.trackTimer=setInterval(track,5000);
     }else if(status!=="SUBSCRIBING"){joined=false}
    });
+   // Yerel kırma işlemi: hem canlı yayınla hem DB'ye kaydet.
+   online.breakBlocks=function(blocks){
+    if(!Array.isArray(blocks)||!blocks.length)return;
+    try{channel.send({type:"broadcast",event:"break",payload:{blocks}}).catch(()=>{})}catch(e){}
+    const rows=blocks.map(b=>({x:b[0],y:b[1],broken_by:online.userId}));
+    try{
+     Promise.resolve(client.from("world_blocks").upsert(rows,{onConflict:"x,y",ignoreDuplicates:true})).then(r=>{
+      if(r&&r.error){for(const row of rows){Promise.resolve(client.from("world_blocks").insert(row)).then(()=>{}).catch(()=>{})}}
+     }).catch(()=>{});
+    }catch(e){}
+    if(online.save)online.save();
+   };
    let lastKey="",lastSend=0;
    setInterval(()=>{
     if(!joined)return;
-    // 20 Hz: hareket ederken sık, dururken saniyede 1 kez konum yayını.
+    // ~12 Hz: hareket ederken sık, dururken saniyede 1 kez konum yayını.
     const payload={id:CLIENT_ID,name:online.username,x:Math.round(px*100)/100,y:Math.round(py*100)/100,yon:online.yon||1,dig:online.dig?1:0,tool:inventory.equipped};
     const key=payload.x+","+payload.y+","+payload.yon+","+payload.dig+","+payload.tool+","+payload.name;
     const now=Date.now();
@@ -160,7 +245,7 @@
      try{channel.send({type:"broadcast",event:"pos",payload}).catch(()=>{})}catch(e){}
     }
     for(const id of Object.keys(online.players))if(now-(online.players[id].seen||0)>15000)delete online.players[id];
-   },50);
+   },80);
    online.channel=channel;
   }catch(e){}
  }
