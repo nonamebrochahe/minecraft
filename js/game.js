@@ -111,7 +111,8 @@ function worldOverview(){
  const rp=window.online&&window.online.players;
  if(rp)for(const id in rp){
   const p=rp[id];if(!p||typeof p.x!=="number")continue;
-  const PX=sx(p.x),PY=sy(p.y);
+  const wx=typeof p.rx==="number"?p.rx:p.x,wy=typeof p.ry==="number"?p.ry:p.y;
+  const PX=sx(wx),PY=sy(wy);
   if(PX>=0&&PX<=sw&&PY>=0&&PY<=sh){g.fillStyle="#9be7ff";g.beginPath();g.arc(PX,PY,4,0,Math.PI*2);g.fill();label(p.name||"Player",PX+7,PY-7)}
  }
  g.fillStyle="#17151ddd";g.fillRect(10,112,Math.min(sw-20,335),26);
@@ -140,13 +141,36 @@ function overview(w,h,ox,oy){
  const rp=window.online&&window.online.players;
  if(rp)for(const id in rp){
   const p=rp[id];if(!p||typeof p.x!=="number")continue;
-  const RX=p.x*S+ox,RY=p.y*S+oy;
+  const wx=typeof p.rx==="number"?p.rx:p.x,wy=typeof p.ry==="number"?p.ry:p.y;
+  const RX=wx*S+ox,RY=wy*S+oy;
   if(RX<-40||RY<-40||RX>w+40||RY>h+40)continue;
   g.fillStyle="#9be7ff";g.beginPath();g.arc(RX,RY,Math.max(5,18/zoom),0,Math.PI*2);g.fill();
   g.fillStyle="#dff5ff";g.font=(12/zoom)+"px monospace";g.textAlign="center";g.fillText(p.name||"Player",RX,RY-24/zoom);
  }
 }
 
+// Uzak oyuncuların konumunu yumuşat (ani zıplama/teleport görünmesin).
+function updateRemotePlayers(dt){
+ const ps=window.online&&window.online.players;if(!ps)return;
+ const k=1-Math.exp(-15*dt);
+ for(const id in ps){
+  const p=ps[id];if(!p||typeof p.x!=="number")continue;
+  if(typeof p.rx!=="number"){p.rx=p.x;p.ry=p.y}
+  else{p.rx+=(p.x-p.rx)*k;p.ry+=(p.y-p.ry)*k}
+ }
+}
+// Ekran dışındaki oyuncuyu kenarda ok + isimle göster.
+function drawOffscreenTag(name,x,y,sw,sh){
+ const m=46,cx=sw/2,cy=sh/2,dx=x-cx,dy=y-cy;
+ if(!dx&&!dy)return;
+ const tx=dx?(dx>0?(sw-m-cx)/dx:(m-cx)/dx):Infinity;
+ const ty=dy?(dy>0?(sh-m-cy)/dy:(m-cy)/dy):Infinity;
+ const t=Math.min(Math.abs(tx),Math.abs(ty));
+ const ix=cx+dx*t,iy=cy+dy*t;
+ const arrows=["→","↘","↓","↙","←","↖","↑","↗"];
+ const ai=((Math.round(Math.atan2(dy,dx)/(Math.PI/4))%8)+8)%8;
+ drawNameTag(arrows[ai]+" "+(name||"Player"),ix,iy);
+}
 // Bir bloğun kenarına oyuncudan olan en kısa mesafe (reach hesabı).
 function blokMesafe(X,Y){
  const dx=Math.max(X-px,0,px-(X+1)),dy=Math.max(Y-py,0,py-(Y+1));
@@ -171,6 +195,8 @@ const sac=(x,y,n)=>{for(let i=0;i<n;i++)parca.push({x:x+Math.random(),y:y+Math.r
 const catlak=[[0,0,-.25,-.15,-.3,-.45],[0,0,.3,-.1,.45,-.3],[0,0,.1,.25,.35,.45],[0,0,-.3,.15,-.45,.35],[-.25,-.15,-.45,-.1],[.1,.25,-.05,.45]];
 function dongu(t){
  const dt=Math.min((t-son)/1000,.033);son=t;
+ updateRemotePlayers(dt);
+ if(window.online)window.online.dig=false;
  // Resume following as soon as the player moves or jumps.
  if(mapCam&&(tus.r||tus.l||tus.z)){mapCam=null;kx=px;ky=py;drag=null}
  const hx=((tus.r?1:0)-(tus.l?1:0))*5*dt;
@@ -240,13 +266,18 @@ function dongu(t){
  }else{hasar=0;sallan=0}
  parca=parca.filter(p=>(p.o-=dt)>0);
  for(const p of parca){p.vy+=18*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;g.fillStyle=p.r;g.fillRect(p.x*S+ox-3,p.y*S+oy-3,6,6)}
- // Diğer çevrimiçi oyuncular.
+ // Diğer çevrimiçi oyuncular: yumuşatılmış konum, bakış yönü, kazma animasyonu.
  const rp=window.online&&window.online.players;
  if(rp)for(const id in rp){
   const p=rp[id];if(!p||typeof p.x!=="number")continue;
-  const rsx=(p.x*S+ox)*zoom,rsy=(p.y*S+oy)*zoom;
-  if(rsx<-80||rsy<-80||rsx>sw+80||rsy>sh+80)continue;
-  g.save();g.translate(p.x*S+ox,p.y*S+oy);g.drawImage(man,-24,-26,48,48);g.restore();
+  const wx=typeof p.rx==="number"?p.rx:p.x,wy=typeof p.ry==="number"?p.ry:p.y;
+  const rsx=(wx*S+ox)*zoom,rsy=(wy*S+oy)*zoom;
+  if(rsx<-90||rsy<-90||rsx>sw+90||rsy>sh+90){drawOffscreenTag(p.name,rsx,rsy,sw,sh);continue}
+  const timg=(typeof p.tool==="number"&&p.tool>=0)?toolInfo(p.tool).image:aletler[0][3];
+  g.save();g.translate(wx*S+ox,wy*S+oy);g.scale(p.yon===-1?-1:1,1);
+  g.drawImage(man,-24,-26,48,48);
+  g.translate(16,6);if(p.dig)g.rotate(Math.sin(performance.now()/1000*18)*.8);
+  g.drawImage(timg,-10,-22,32,32);g.restore();
   drawNameTag(p.name||"Player",rsx,rsy-26*zoom-14);
  }
  g.save();g.translate(px*S+ox,py*S+oy);g.scale(yon,1);
@@ -260,6 +291,7 @@ function dongu(t){
  g.font="28px 'Pixelify Sans',monospace";g.textAlign="center";g.lineWidth=5;g.strokeStyle="#000";g.fillStyle="#fff";
  for(const z of yazi){z.y-=1.2*dt;g.globalAlpha=Math.min(1,z.o*2);const X=z.x*S+ox,Y=z.y*S+oy,label=(z.n||1)+"!";g.strokeText(label,X-10,Y);g.fillText(label,X-10,Y);g.drawImage(cim,X+6,Y-20,20,20)}
  g.globalAlpha=1;
+ if(window.online){window.online.dig=!!(fare.on&&yakin);window.online.yon=yon}
  say.textContent=para().toLocaleString("en-US");
  requestAnimationFrame(dongu);
 }
