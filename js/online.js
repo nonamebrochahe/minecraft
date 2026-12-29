@@ -14,7 +14,7 @@
 
  // Her sekme/cihaz ayrı bir client kimliği alır; aynı hesap iki sekmede açılsa bile birbirini görür.
  const CLIENT_ID=(window.crypto&&typeof crypto.randomUUID==="function")?crypto.randomUUID():("c"+Date.now().toString(36)+Math.random().toString(36).slice(2));
- const online={enabled:false,username:storedName(),userId:null,clientId:CLIENT_ID,players:{},ready:null};
+ const online={enabled:false,username:storedName(),userId:null,clientId:CLIENT_ID,players:{},dig:false,yon:1,ready:null};
  window.online=online;
 
  const url=(window.SUPABASE_URL||"").trim();
@@ -124,7 +124,7 @@
      if(old){
       old.name=meta.name||old.name;old.seen=Date.now();
       if(typeof old.x!=="number"){old.x=meta.x;old.y=meta.y}
-     }else online.players[meta.id]={id:meta.id,name:meta.name||"Player",x:meta.x,y:meta.y,seen:Date.now()};
+     }else online.players[meta.id]={id:meta.id,name:meta.name||"Player",x:meta.x,y:meta.y,yon:1,dig:0,tool:-1,seen:Date.now()};
     }
     for(const id of Object.keys(online.players))if(!seen.has(id))delete online.players[id];
    };
@@ -133,7 +133,12 @@
    channel.on("broadcast",{event:"pos"},msg=>{
     const p=msg&&msg.payload;if(!p||!p.id||p.id===CLIENT_ID)return;
     const old=online.players[p.id];
-    online.players[p.id]={id:p.id,name:p.name||(old&&old.name)||"Player",x:+p.x,y:+p.y,seen:Date.now()};
+    if(old){
+     // rx/ry korunur; game.js bunları yeni x/y'ye doğru yumuşatır.
+     old.name=p.name||old.name;old.x=+p.x;old.y=+p.y;old.yon=p.yon||1;old.dig=p.dig?1:0;
+     if(typeof p.tool==="number")old.tool=p.tool;
+     old.seen=Date.now();
+    }else online.players[p.id]={id:p.id,name:p.name||"Player",x:+p.x,y:+p.y,yon:p.yon||1,dig:p.dig?1:0,tool:(typeof p.tool==="number"?p.tool:-1),seen:Date.now()};
    });
    channel.subscribe(status=>{
     if(status==="SUBSCRIBED"){
@@ -143,12 +148,19 @@
      if(!online.trackTimer)online.trackTimer=setInterval(track,2000);
     }else if(status!=="SUBSCRIBING"){joined=false}
    });
+   let lastKey="",lastSend=0;
    setInterval(()=>{
     if(!joined)return;
-    try{channel.send({type:"broadcast",event:"pos",payload:{id:CLIENT_ID,name:online.username,x:px,y:py}}).catch(()=>{})}catch(e){}
+    // 20 Hz: hareket ederken sık, dururken saniyede 1 kez konum yayını.
+    const payload={id:CLIENT_ID,name:online.username,x:Math.round(px*100)/100,y:Math.round(py*100)/100,yon:online.yon||1,dig:online.dig?1:0,tool:inventory.equipped};
+    const key=payload.x+","+payload.y+","+payload.yon+","+payload.dig+","+payload.tool+","+payload.name;
     const now=Date.now();
+    if(key!==lastKey||now-lastSend>1000){
+     lastKey=key;lastSend=now;
+     try{channel.send({type:"broadcast",event:"pos",payload}).catch(()=>{})}catch(e){}
+    }
     for(const id of Object.keys(online.players))if(now-(online.players[id].seen||0)>15000)delete online.players[id];
-   },150);
+   },50);
    online.channel=channel;
   }catch(e){}
  }
